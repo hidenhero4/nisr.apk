@@ -28,9 +28,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -62,7 +59,9 @@ jobs:
           echo "KEY_PASSWORD=$KPASS" >> "$GITHUB_ENV"
 
       - name: Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+        run: |
+          SDKM=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | head -n1)
+          if [ -n "$SDKM" ]; then yes | "$SDKM" --licenses > /dev/null || true; fi
 
       - name: Build Signed Release APK
         env:
