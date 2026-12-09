@@ -1,0 +1,80 @@
+name: Build Nisr APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      start_url:
+        description: "رابط تشغيل التطبيق الموحد"
+        required: false
+        default: "https://nisr.duckdns.org/app/home"
+      version_name:
+        description: "رقم الإصدار (مثال 2.0.0)"
+        required: false
+        default: "2.0.0"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Prepare Release Keystore
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_FILE="/tmp/nisr-release.keystore"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ]; then
+            echo "$KS_B64" | base64 -d > "$KS_FILE"
+            KPASS="${KS_KEY_PASS:-$KS_PASS}"
+          else
+            KS_PASS="NisrPos2026!"
+            KS_ALIAS="nisrpos"
+            KPASS="$KS_PASS"
+            keytool -genkeypair -v -keystore "$KS_FILE" -storetype PKCS12 \
+              -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KPASS" \
+              -dname "CN=Nisr POS, O=Nisr, C=EG"
+          fi
+          echo "KEYSTORE_FILE=$KS_FILE" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KPASS" >> "$GITHUB_ENV"
+
+      - name: Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Build Signed Release APK
+        env:
+          NISR_START_URL: ${{ inputs.start_url || 'https://nisr.duckdns.org/app/home' }}
+          NISR_VERSION_NAME: ${{ inputs.version_name || '2.0.0' }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk Nisr.apk
+
+      - name: Upload Nisr.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nisr-apk
+          path: Nisr.apk
+          if-no-files-found: error
