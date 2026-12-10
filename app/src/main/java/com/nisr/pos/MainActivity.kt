@@ -6,6 +6,8 @@ import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -44,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var lastBackPressMs: Long = 0L
+    private var triedOfflineFallback: Boolean = false
 
     private val allowedHost: String by lazy {
         Uri.parse(BuildConfig.START_URL).host.orEmpty().lowercase()
@@ -93,6 +96,12 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.retryBtn).setOnClickListener {
             errorView.visibility = View.GONE
+            triedOfflineFallback = false
+            webView.settings.cacheMode = if (isOnline()) {
+                WebSettings.LOAD_DEFAULT
+            } else {
+                WebSettings.LOAD_CACHE_ELSE_NETWORK
+            }
             if (webView.url.isNullOrBlank() || webView.url == "about:blank") {
                 webView.loadUrl(BuildConfig.START_URL)
             } else {
@@ -115,8 +124,12 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             loadWithOverviewMode = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            // Open immediately from cache if available; fetch from network on first launch
-            cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+            // Use network when online (avoids stale auth/redirect loops), cache when offline
+            cacheMode = if (isOnline()) {
+                WebSettings.LOAD_DEFAULT
+            } else {
+                WebSettings.LOAD_CACHE_ELSE_NETWORK
+            }
             userAgentString = "$userAgentString NisrAndroidApp/2.0"
         }
 
@@ -153,6 +166,14 @@ class MainActivity : AppCompatActivity() {
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
+                    if (!triedOfflineFallback &&
+                        webView.settings.cacheMode != WebSettings.LOAD_CACHE_ELSE_NETWORK
+                    ) {
+                        triedOfflineFallback = true
+                        webView.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                        webView.reload()
+                        return
+                    }
                     progressBar.visibility = View.GONE
                     val desc = error?.description?.toString().orEmpty()
                     errorDetail.text = if (desc.isNotBlank()) {
@@ -333,6 +354,13 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+    }
+
+    private fun isOnline(): Boolean {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun openExternalUri(uri: Uri) {
