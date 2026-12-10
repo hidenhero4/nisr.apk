@@ -115,7 +115,8 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             loadWithOverviewMode = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            cacheMode = WebSettings.LOAD_DEFAULT
+            // Open immediately from cache if available; fetch from network on first launch
+            cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
             userAgentString = "$userAgentString NisrAndroidApp/2.0"
         }
 
